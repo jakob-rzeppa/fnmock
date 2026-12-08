@@ -50,11 +50,10 @@ impl<M: Matcher> DynSpyStore for SpyStore<M> {
 /// The number of generic parameters is fixed at compile time by `GENERIC_COUNT`.
 ///
 /// Expectations set on one instantiation never see calls made with other generic arguments, and
-/// `assert` is likewise per instantiation — [`GenericSpyStore::assert_all`] is the sweep that
-/// makes a forgotten instantiation impossible to miss.
+/// `assert` is likewise per instantiation: see [`GenericSpyStore::assert_for`].
 pub struct GenericSpyStore<const GENERIC_COUNT: usize> {
-    /// The spied function's name, without any generic arguments, for the header of a failure
-    /// covering several instantiations at once.
+    /// The spied function's name, without any generic arguments, for errors that are not tied
+    /// to one instantiation.
     name: &'static str,
     /// One store per combination of generic arguments, created on first use. An instantiation
     /// that was never expected on and never called simply has no entry.
@@ -126,35 +125,6 @@ impl<const GENERIC_COUNT: usize> GenericSpyStore<GENERIC_COUNT> {
             failures.is_empty(),
             "Expectation(s) of the spied function '{}' failed:\n{}",
             store.name(),
-            failures.join("\n")
-        );
-    }
-
-    /// Assert that every expectation set on *any* combination of generic arguments is fulfilled,
-    /// reporting the failures of all of them together.
-    ///
-    /// Each failure is prefixed with the instantiation it came from, since the same expectation
-    /// can be set on several and the messages would otherwise be indistinguishable.
-    ///
-    /// # Panics
-    ///
-    /// Panics if any expectation of any instantiation is not fulfilled.
-    pub fn assert_all(&self) {
-        let mut failures: Vec<String> = Vec::new();
-
-        for store in self.stores.values() {
-            for failure in store.check_for_failures() {
-                failures.push(format!("{}: {}", store.name(), failure));
-            }
-        }
-
-        // `HashMap` iteration order varies between runs, so sort to keep the message stable.
-        failures.sort();
-
-        assert!(
-            failures.is_empty(),
-            "Expectation(s) of the spied function '{}' failed:\n{}",
-            self.name,
             failures.join("\n")
         );
     }
@@ -289,7 +259,6 @@ mod tests {
         let store = GenericSpyStore::<1>::new("f");
 
         store.assert_for(&type_key::<i32>());
-        store.assert_all();
     }
 
     #[test]
@@ -312,22 +281,6 @@ mod tests {
         );
 
         store.assert_for(&type_key::<String>());
-    }
-
-    #[test]
-    #[should_panic(expected = "f::<i32>")]
-    fn test_assert_all_reports_a_failure_from_any_instantiation() {
-        let mut store = GenericSpyStore::<1>::new("f");
-
-        store.with_store_mut::<TestMatcher<i32>, _>(
-            type_key::<i32>(),
-            || "f::<i32>".into(),
-            |s| {
-                s.add_expectation(Expectation::new(TestMatcher::new(true), "f::<i32>"));
-            },
-        );
-
-        store.assert_all();
     }
 
     #[test]
